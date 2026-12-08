@@ -1,9 +1,21 @@
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
+import fs from "fs";
 import path from "path";
 import * as schema from "./schema";
 
-const dbPath = path.join(process.cwd(), "serain.db");
+function resolveDbPath(): string {
+  if (process.env.DATABASE_PATH) return process.env.DATABASE_PATH;
+  if (process.env.VERCEL) return path.join("/tmp", "serain.db");
+  try {
+    fs.accessSync(process.cwd(), fs.constants.W_OK);
+    return path.join(process.cwd(), "serain.db");
+  } catch {
+    return path.join("/tmp", "serain.db");
+  }
+}
+
+const dbPath = resolveDbPath();
 
 const globalForDb = globalThis as unknown as {
   __serainSqlite?: Database.Database;
@@ -11,12 +23,14 @@ const globalForDb = globalThis as unknown as {
 };
 
 const sqlite = globalForDb.__serainSqlite ?? new Database(dbPath);
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.__serainSqlite = sqlite;
-}
+globalForDb.__serainSqlite = sqlite;
 
 sqlite.pragma("busy_timeout = 5000");
-sqlite.pragma("journal_mode = WAL");
+try {
+  sqlite.pragma("journal_mode = WAL");
+} catch {
+  // Ignore WAL errors on filesystems that don't support it
+}
 sqlite.pragma("foreign_keys = ON");
 
 export const db = drizzle(sqlite, { schema });

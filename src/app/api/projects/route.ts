@@ -21,7 +21,7 @@ export async function POST(req: Request) {
       category: body.category || "general",
       createdAt: nowIso,
     };
-    db.insert(checklists).values(row).run();
+    await db.insert(checklists).values(row);
     return NextResponse.json(row, { status: 201 });
   }
 
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
       checked: false,
       sortOrder: Number(body.sortOrder ?? 0),
     };
-    db.insert(checklistItems).values(row).run();
+    await db.insert(checklistItems).values(row);
     return NextResponse.json(row, { status: 201 });
   }
 
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     dueDate: body.dueDate || null,
     createdAt: nowIso,
   };
-  db.insert(projects).values(row).run();
+  await db.insert(projects).values(row);
   return NextResponse.json(row, { status: 201 });
 }
 
@@ -62,7 +62,7 @@ export async function PATCH(req: Request) {
     const updates: Record<string, unknown> = {};
     if ("checked" in body) updates.checked = Boolean(body.checked);
     if ("title" in body) updates.title = body.title;
-    db.update(checklistItems).set(updates).where(eq(checklistItems.id, body.id)).run();
+    await db.update(checklistItems).set(updates).where(eq(checklistItems.id, body.id));
     return NextResponse.json({ ok: true });
   }
 
@@ -71,10 +71,10 @@ export async function PATCH(req: Request) {
   for (const k of ["title", "description", "status", "dueDate", "areaId"]) {
     if (k in body) updates[k] = body[k];
   }
-  db.update(projects)
+  await db
+    .update(projects)
     .set(updates)
-    .where(and(eq(projects.id, body.id), eq(projects.userId, user.id)))
-    .run();
+    .where(and(eq(projects.id, body.id), eq(projects.userId, user.id)));
   return NextResponse.json({ ok: true });
 }
 
@@ -90,15 +90,15 @@ export async function DELETE(req: Request) {
   if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
   if (kind === "checklist") {
-    db.delete(checklists)
-      .where(and(eq(checklists.id, id), eq(checklists.userId, user.id)))
-      .run();
+    await db
+      .delete(checklists)
+      .where(and(eq(checklists.id, id), eq(checklists.userId, user.id)));
   } else if (kind === "checklist_item") {
-    db.delete(checklistItems).where(eq(checklistItems.id, id)).run();
+    await db.delete(checklistItems).where(eq(checklistItems.id, id));
   } else {
-    db.delete(projects)
-      .where(and(eq(projects.id, id), eq(projects.userId, user.id)))
-      .run();
+    await db
+      .delete(projects)
+      .where(and(eq(projects.id, id), eq(projects.userId, user.id)));
   }
   return NextResponse.json({ ok: true });
 }

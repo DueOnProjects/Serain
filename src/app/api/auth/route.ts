@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, ensureSchema } from "@/db";
 import { users, subjects, syllabusTopics, timetableTemplates, events } from "@/db/schema";
 import {
   getCurrentUser,
@@ -160,7 +160,7 @@ const SUBJECT_CHAPTERS: Record<
   },
 };
 
-function seedSubjectWithChapters(
+async function seedSubjectWithChapters(
   userId: string,
   subj: { name: string; code: string; color: string; examAt: string | null },
   nowIso: string
@@ -168,65 +168,62 @@ function seedSubjectWithChapters(
   let examEventId: string | null = null;
   if (subj.examAt) {
     examEventId = `evt-${crypto.randomUUID().slice(0, 8)}`;
-    db.insert(events)
-      .values({
-        id: examEventId,
-        userId,
-        areaId: null,
-        projectId: null,
-        title: `${subj.name}${subj.code ? ` (${subj.code})` : ""} Board Exam`,
-        category: "exam",
-        startAt: subj.examAt,
-        endAt: null,
-        allDay: false,
-        location: "",
-        description: "Class 12 Board Examination",
-        isPinned: true,
-        createdAt: nowIso,
-      })
-      .run();
+    await db.insert(events).values({
+      id: examEventId,
+      userId,
+      areaId: null,
+      projectId: null,
+      title: `${subj.name}${subj.code ? ` (${subj.code})` : ""} Board Exam`,
+      category: "exam",
+      startAt: subj.examAt,
+      endAt: null,
+      allDay: false,
+      location: "",
+      description: "Class 12 Board Examination",
+      isPinned: true,
+      createdAt: nowIso,
+    });
   }
 
   const subjectId = `subj-${crypto.randomUUID().slice(0, 8)}`;
-  db.insert(subjects)
-    .values({
-      id: subjectId,
-      userId,
-      name: subj.name,
-      code: subj.code,
-      color: subj.color,
-      examEventId,
-      createdAt: nowIso,
-    })
-    .run();
+  await db.insert(subjects).values({
+    id: subjectId,
+    userId,
+    name: subj.name,
+    code: subj.code,
+    color: subj.color,
+    examEventId,
+    createdAt: nowIso,
+  });
 
   const chapterDef = SUBJECT_CHAPTERS[subj.name];
-  if (chapterDef) {
-    chapterDef.items.forEach((item, idx) => {
+  if (chapterDef && chapterDef.items.length > 0) {
+    const topicRows = chapterDef.items.map((item, idx) => {
       const title = typeof item === "string" ? item : item.title;
       const unit = typeof item === "string" ? `${chapterDef.unitPrefix} ${idx + 1}` : item.unit;
-      db.insert(syllabusTopics)
-        .values({
-          id: `syl-${crypto.randomUUID().slice(0, 8)}`,
-          subjectId,
-          unit,
-          title,
-          status: "not_started",
-          notes: "",
-          sortOrder: idx,
-          updatedAt: nowIso,
-        })
-        .run();
+      return {
+        id: `syl-${crypto.randomUUID().slice(0, 8)}`,
+        subjectId,
+        unit,
+        title,
+        status: "not_started",
+        notes: "",
+        sortOrder: idx,
+        updatedAt: nowIso,
+      };
     });
+    await db.insert(syllabusTopics).values(topicRows);
   }
 }
 
 export async function GET() {
+  await ensureSchema();
   const user = await getCurrentUser();
   return NextResponse.json({ user });
 }
 
 export async function POST(req: Request) {
+  await ensureSchema();
   const body = await req.json();
   const action = body.action as string;
 
@@ -246,25 +243,22 @@ export async function POST(req: Request) {
     const desiredElectiveNames = new Set(electives.map((e) => e.name));
     const allElectiveNames = new Set(["Mathematics", "Biology", "Informatics Practices"]);
 
-    const userSubjects = db
+    const userSubjects = await db
       .select()
       .from(subjects)
-      .where(eq(subjects.userId, currentUser.id))
-      .all();
+      .where(eq(subjects.userId, currentUser.id));
 
-    // Remove electives that don't belong to the new stream
     for (const s of userSubjects) {
       if (allElectiveNames.has(s.name) && !desiredElectiveNames.has(s.name)) {
-        db.delete(subjects).where(eq(subjects.id, s.id)).run();
+        await db.delete(subjects).where(eq(subjects.id, s.id));
       }
     }
 
-    // Add missing core + new stream subjects
     const existingNames = new Set(userSubjects.map((s) => s.name));
     const nowIso = new Date().toISOString();
     for (const subj of [...CORE_SUBJECTS, ...electives]) {
       if (!existingNames.has(subj.name)) {
-        seedSubjectWithChapters(currentUser.id, subj, nowIso);
+        await seedSubjectWithChapters(currentUser.id, subj, nowIso);
       }
     }
 
@@ -281,11 +275,11 @@ export async function POST(req: Request) {
     );
   }
 
-  const existing = db
+  const existingRows = await db
     .select()
     .from(users)
-    .where(sql`lower(${users.username}) = ${rawUsername.toLowerCase()}`)
-    .get();
+    .where(sql`lower(${users.username}) = ${rawUsername.toLowerCase()}`);
+  const existing = existingRows[0];
 
   if (action === "register") {
     if (existing) {
@@ -303,32 +297,29 @@ export async function POST(req: Request) {
       username: rawUsername,
       passwordHash: hashPassword(password),
       avatarColor: color,
+      studiedSeconds: 0,
       createdAt: nowIso,
     };
-    db.insert(users).values(userRow).run();
+    await db.insert(users).values(userRow);
 
-    // Seed default subjects based on chosen stream (bio_ip | math_ip | math_bio)
     const stream = String(body.stream || "math_ip");
     const electives = STREAM_ELECTIVES[stream] ?? STREAM_ELECTIVES.math_ip;
     const defaultSubjects = [...CORE_SUBJECTS, ...electives];
 
     for (const subj of defaultSubjects) {
-      seedSubjectWithChapters(id, subj, nowIso);
+      await seedSubjectWithChapters(id, subj, nowIso);
     }
 
-    // Create default Timetable template for the new user
-    db.insert(timetableTemplates)
-      .values({
-        id: `tt-${crypto.randomUUID().slice(0, 8)}`,
-        userId: id,
-        name: "Regular Week",
-        isActive: true,
-        createdAt: nowIso,
-      })
-      .run();
+    await db.insert(timetableTemplates).values({
+      id: `tt-${crypto.randomUUID().slice(0, 8)}`,
+      userId: id,
+      name: "Regular Week",
+      isActive: true,
+      createdAt: nowIso,
+    });
 
     const res = NextResponse.json(
-      { user: { id, username: rawUsername, avatarColor: color } },
+      { user: { id, username: rawUsername, avatarColor: color, studiedSeconds: 0 } },
       { status: 201 }
     );
     res.cookies.set(SESSION_COOKIE_NAME, signSessionToken(id), {
@@ -340,7 +331,6 @@ export async function POST(req: Request) {
     return res;
   }
 
-  // Login
   if (!existing || !verifyPassword(password, existing.passwordHash)) {
     return NextResponse.json(
       { error: "Invalid username or password." },
@@ -353,6 +343,7 @@ export async function POST(req: Request) {
       id: existing.id,
       username: existing.username,
       avatarColor: existing.avatarColor,
+      studiedSeconds: existing.studiedSeconds ?? 0,
     },
   });
   res.cookies.set(SESSION_COOKIE_NAME, signSessionToken(existing.id), {
@@ -365,12 +356,13 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE() {
+  await ensureSchema();
   const currentUser = await getCurrentUser();
   if (!currentUser) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
 
-  db.delete(users).where(eq(users.id, currentUser.id)).run();
+  await db.delete(users).where(eq(users.id, currentUser.id));
   const res = NextResponse.json({ ok: true });
   res.cookies.delete(SESSION_COOKIE_NAME);
   return res;

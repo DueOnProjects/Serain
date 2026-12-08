@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, ensureSchema } from "@/db";
 import { subjects, syllabusTopics } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 
 export async function POST(req: Request) {
+  await ensureSchema();
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in required to save." }, { status: 401 });
@@ -23,17 +24,15 @@ export async function POST(req: Request) {
       examEventId: body.examEventId || null,
       createdAt: nowIso,
     };
-    db.insert(subjects).values(row).run();
+    await db.insert(subjects).values(row);
     return NextResponse.json(row, { status: 201 });
   }
 
-  // Bulk or single topic insert
   if (Array.isArray(body.titles) && body.subjectId) {
-    const existing = db
+    const existing = await db
       .select()
       .from(syllabusTopics)
-      .where(eq(syllabusTopics.subjectId, body.subjectId))
-      .all();
+      .where(eq(syllabusTopics.subjectId, body.subjectId));
     let order = existing.length;
 
     const created = [];
@@ -50,7 +49,7 @@ export async function POST(req: Request) {
         sortOrder: order++,
         updatedAt: nowIso,
       };
-      db.insert(syllabusTopics).values(row).run();
+      await db.insert(syllabusTopics).values(row);
       created.push(row);
     }
     return NextResponse.json({ created }, { status: 201 });
@@ -66,11 +65,12 @@ export async function POST(req: Request) {
     sortOrder: Number(body.sortOrder ?? 0),
     updatedAt: nowIso,
   };
-  db.insert(syllabusTopics).values(row).run();
+  await db.insert(syllabusTopics).values(row);
   return NextResponse.json(row, { status: 201 });
 }
 
 export async function PATCH(req: Request) {
+  await ensureSchema();
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in required to save." }, { status: 401 });
@@ -84,7 +84,7 @@ export async function PATCH(req: Request) {
     for (const k of ["name", "code", "color", "examEventId"]) {
       if (k in body) updates[k] = body[k];
     }
-    db.update(subjects).set(updates).where(eq(subjects.id, body.id)).run();
+    await db.update(subjects).set(updates).where(eq(subjects.id, body.id));
     return NextResponse.json({ ok: true });
   }
 
@@ -97,16 +97,16 @@ export async function PATCH(req: Request) {
     if (k in body) updates[k] = body[k];
   }
 
-  db.update(syllabusTopics).set(updates).where(eq(syllabusTopics.id, body.id)).run();
-  const updated = db
+  await db.update(syllabusTopics).set(updates).where(eq(syllabusTopics.id, body.id));
+  const rows = await db
     .select()
     .from(syllabusTopics)
-    .where(eq(syllabusTopics.id, body.id))
-    .get();
-  return NextResponse.json(updated);
+    .where(eq(syllabusTopics.id, body.id));
+  return NextResponse.json(rows[0] ?? null);
 }
 
 export async function DELETE(req: Request) {
+  await ensureSchema();
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in required to save." }, { status: 401 });
@@ -118,9 +118,9 @@ export async function DELETE(req: Request) {
   if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
   if (kind === "subject") {
-    db.delete(subjects).where(eq(subjects.id, id)).run();
+    await db.delete(subjects).where(eq(subjects.id, id));
   } else {
-    db.delete(syllabusTopics).where(eq(syllabusTopics.id, id)).run();
+    await db.delete(syllabusTopics).where(eq(syllabusTopics.id, id));
   }
   return NextResponse.json({ ok: true });
 }

@@ -17,23 +17,23 @@ export async function POST(req: Request) {
   }
 
   const nextTotal = (user.studiedSeconds || 0) + seconds;
-  db.update(users)
+  await db
+    .update(users)
     .set({ studiedSeconds: nextTotal })
-    .where(eq(users.id, user.id))
-    .run();
+    .where(eq(users.id, user.id));
 
   if (body.taskId) {
-    const t = db
+    const taskRows = await db
       .select()
       .from(tasks)
-      .where(and(eq(tasks.id, body.taskId), eq(tasks.userId, user.id)))
-      .get();
+      .where(and(eq(tasks.id, body.taskId), eq(tasks.userId, user.id)));
+    const t = taskRows[0];
     if (t) {
       const addMins = Math.max(1, Math.round(seconds / 60));
-      db.update(tasks)
+      await db
+        .update(tasks)
         .set({ actualMinutes: (t.actualMinutes ?? 0) + addMins })
-        .where(eq(tasks.id, t.id))
-        .run();
+        .where(eq(tasks.id, t.id));
     }
   }
 

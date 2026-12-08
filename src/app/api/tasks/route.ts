@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     createdAt: nowIso,
   };
 
-  db.insert(tasks).values(row).run();
+  await db.insert(tasks).values(row);
   return NextResponse.json(row, { status: 201 });
 }
 
@@ -48,10 +48,10 @@ export async function PATCH(req: Request) {
 
   if (body.action === "rollover" && Array.isArray(body.ids) && body.targetDate) {
     for (const id of body.ids) {
-      db.update(tasks)
+      await db
+        .update(tasks)
         .set({ dueAt: body.targetDate, bucket: "scheduled" })
-        .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
-        .run();
+        .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)));
     }
     return NextResponse.json({ ok: true });
   }
@@ -86,16 +86,15 @@ export async function PATCH(req: Request) {
     updates.completedAt = body.status === "done" ? new Date().toISOString() : null;
   }
 
-  db.update(tasks)
+  await db
+    .update(tasks)
     .set(updates)
-    .where(and(eq(tasks.id, body.id), eq(tasks.userId, user.id)))
-    .run();
-  const updated = db
+    .where(and(eq(tasks.id, body.id), eq(tasks.userId, user.id)));
+  const rows = await db
     .select()
     .from(tasks)
-    .where(and(eq(tasks.id, body.id), eq(tasks.userId, user.id)))
-    .get();
-  return NextResponse.json(updated);
+    .where(and(eq(tasks.id, body.id), eq(tasks.userId, user.id)));
+  return NextResponse.json(rows[0] ?? null);
 }
 
 export async function DELETE(req: Request) {
@@ -109,6 +108,6 @@ export async function DELETE(req: Request) {
   if (!id) {
     return NextResponse.json({ error: "Missing id" }, { status: 400 });
   }
-  db.delete(tasks).where(and(eq(tasks.id, id), eq(tasks.userId, user.id))).run();
+  await db.delete(tasks).where(and(eq(tasks.id, id), eq(tasks.userId, user.id)));
   return NextResponse.json({ ok: true });
 }

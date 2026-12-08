@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     createdAt: nowIso,
   };
 
-  db.insert(events).values(row).run();
+  await db.insert(events).values(row);
   return NextResponse.json(row, { status: 201 });
 }
 
@@ -62,16 +62,15 @@ export async function PATCH(req: Request) {
     if (key in body) updates[key] = body[key];
   }
 
-  db.update(events)
+  await db
+    .update(events)
     .set(updates)
-    .where(and(eq(events.id, body.id), eq(events.userId, user.id)))
-    .run();
-  const updated = db
+    .where(and(eq(events.id, body.id), eq(events.userId, user.id)));
+  const rows = await db
     .select()
     .from(events)
-    .where(and(eq(events.id, body.id), eq(events.userId, user.id)))
-    .get();
-  return NextResponse.json(updated);
+    .where(and(eq(events.id, body.id), eq(events.userId, user.id)));
+  return NextResponse.json(rows[0] ?? null);
 }
 
 export async function DELETE(req: Request) {
@@ -83,6 +82,6 @@ export async function DELETE(req: Request) {
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
-  db.delete(events).where(and(eq(events.id, id), eq(events.userId, user.id))).run();
+  await db.delete(events).where(and(eq(events.id, id), eq(events.userId, user.id)));
   return NextResponse.json({ ok: true });
 }

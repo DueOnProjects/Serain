@@ -15,24 +15,17 @@ export async function POST(req: Request) {
   const key = `${user.id}:${rawDate}`;
   const nowIso = new Date().toISOString();
 
-  const existing = db
-    .select()
-    .from(dailyLogs)
-    .where(eq(dailyLogs.date, key))
-    .get();
+  const existingRows = await db.select().from(dailyLogs).where(eq(dailyLogs.date, key));
+  const existing = existingRows[0];
 
   if (existing) {
     const updates: Record<string, unknown> = { updatedAt: nowIso };
     if ("energy" in body) updates.energy = body.energy;
     if ("reflection" in body) updates.reflection = body.reflection;
     if ("scratchpad" in body) updates.scratchpad = body.scratchpad;
-    db.update(dailyLogs).set(updates).where(eq(dailyLogs.date, key)).run();
-    const updated = db
-      .select()
-      .from(dailyLogs)
-      .where(eq(dailyLogs.date, key))
-      .get();
-    return NextResponse.json({ ...updated, date: rawDate });
+    await db.update(dailyLogs).set(updates).where(eq(dailyLogs.date, key));
+    const updatedRows = await db.select().from(dailyLogs).where(eq(dailyLogs.date, key));
+    return NextResponse.json({ ...updatedRows[0], date: rawDate });
   }
 
   const row = {
@@ -43,6 +36,6 @@ export async function POST(req: Request) {
     scratchpad: body.scratchpad || "",
     updatedAt: nowIso,
   };
-  db.insert(dailyLogs).values(row).run();
+  await db.insert(dailyLogs).values(row);
   return NextResponse.json({ ...row, date: rawDate }, { status: 201 });
 }

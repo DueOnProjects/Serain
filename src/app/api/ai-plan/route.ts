@@ -49,83 +49,69 @@ export async function POST(req: Request) {
 
   const body = await req.json().catch(() => ({}));
 
-  // Apply an approved plan directly to timetable_blocks
   if (body.action === "apply" && Array.isArray(body.slots)) {
-    const activeTpl =
-      db
-        .select()
-        .from(timetableTemplates)
-        .where(and(eq(timetableTemplates.userId, user.id), eq(timetableTemplates.isActive, true)))
-        .get() ??
-      db.select().from(timetableTemplates).where(eq(timetableTemplates.userId, user.id)).all()[0];
+    const activeRows = await db
+      .select()
+      .from(timetableTemplates)
+      .where(and(eq(timetableTemplates.userId, user.id), eq(timetableTemplates.isActive, true)));
+    const allTplRows =
+      activeRows.length > 0
+        ? activeRows
+        : await db.select().from(timetableTemplates).where(eq(timetableTemplates.userId, user.id));
+    const activeTpl = allTplRows[0];
 
     if (!activeTpl) {
       return NextResponse.json({ error: "No timetable template found" }, { status: 400 });
     }
 
     for (const slot of body.slots as PlanSlot[]) {
-      db.insert(timetableBlocks)
-        .values({
-          id: `tb-ai-${crypto.randomUUID().slice(0, 8)}`,
-          templateId: activeTpl.id,
-          taskId: slot.taskId,
-          title: slot.title,
-          category: "deep_work",
-          dayOfWeek: slot.dayOfWeek,
-          startTime: slot.startTime,
-          endTime: slot.endTime,
-          color: slot.color || "#D99B38",
-          specificDate: slot.specificDate,
-        })
-        .run();
+      await db.insert(timetableBlocks).values({
+        id: `tb-ai-${crypto.randomUUID().slice(0, 8)}`,
+        templateId: activeTpl.id,
+        taskId: slot.taskId,
+        title: slot.title,
+        category: "deep_work",
+        dayOfWeek: slot.dayOfWeek,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        color: slot.color || "#D99B38",
+        specificDate: slot.specificDate,
+      });
 
-      // Mark task as scheduled for that date if it had no due date
-      db.update(tasks)
+      await db
+        .update(tasks)
         .set({ bucket: "scheduled", dueAt: slot.specificDate })
-        .where(eq(tasks.id, slot.taskId))
-        .run();
+        .where(and(eq(tasks.id, slot.taskId), eq(tasks.userId, user.id)));
     }
 
     return NextResponse.json({ ok: true, applied: body.slots.length });
   }
 
-  // Generate a smart time-managed plan for today
   const now = new Date();
   const todayStr = body.date || now.toISOString().split("T")[0];
   const dayOfWeek = new Date(`${todayStr}T12:00:00`).getDay();
 
-  const allTasks = db.select().from(tasks).where(eq(tasks.userId, user.id)).all();
+  const allTasks = await db.select().from(tasks).where(eq(tasks.userId, user.id));
   const pendingTasks = allTasks.filter((t) => t.status === "todo" && !t.parentTaskId);
 
-  const activeTpl =
-    db
-      .select()
-      .from(timetableTemplates)
-      .where(and(eq(timetableTemplates.userId, user.id), eq(timetableTemplates.isActive, true)))
-      .get() ??
-    db.select().from(timetableTemplates).where(eq(timetableTemplates.userId, user.id)).all()[0];
+  const tplRows = await db
+    .select()
+    .from(timetableTemplates)
+    .where(eq(timetableTemplates.userId, user.id));
+  const activeTpl = tplRows.find((t) => t.isActive) ?? tplRows[0];
 
   const existingBlocks = activeTpl
-    ? db
-        .select()
-        .from(timetableBlocks)
-        .all()
-        .filter(
-          (b) =>
-            b.templateId === activeTpl.id &&
-            ((b.specificDate && b.specificDate === todayStr) ||
-              (!b.specificDate && b.dayOfWeek === dayOfWeek))
-        )
+    ? (await db.select().from(timetableBlocks).where(eq(timetableBlocks.templateId, activeTpl.id))).filter(
+        (b) =>
+          (b.specificDate && b.specificDate === todayStr) ||
+          (!b.specificDate && b.dayOfWeek === dayOfWeek)
+      )
     : [];
 
-  const todayEvents = db
-    .select()
-    .from(events)
-    .where(eq(events.userId, user.id))
-    .all()
-    .filter((e) => e.startAt.startsWith(todayStr) && !e.allDay);
+  const todayEvents = (await db.select().from(events).where(eq(events.userId, user.id))).filter(
+    (e) => e.startAt.startsWith(todayStr) && !e.allDay
+  );
 
-  // Build busy intervals in minutes [start, end]
   const busy: [number, number][] = [];
   for (const b of existingBlocks) {
     busy.push([toMinutes(b.startTime), toMinutes(b.endTime)]);
@@ -140,40 +126,36 @@ export async function POST(req: Request) {
     }
   }
 
-  // Respect current time if planning today
   const currentMins = now.getHours() * 60 + now.getMinutes();
   const dayStart = Math.max(8 * 60, Math.ceil(currentMins / 15) * 15);
   const dayEnd = 22 * 60;
 
   busy.sort((a, b) => a[0] - b[0]);
 
-  // Compute free intervals
   const free: [number, number][] = [];
   let cursor = dayStart;
   for (const [bs, be] of busy) {
     if (bs > cursor) {
       free.push([cursor, Math.min(bs, dayEnd)]);
     }
-    cursor = Math.max(cursor, be + 10); // 10m transition buffer
+    cursor = Math.max(cursor, be + 10);
   }
   if (cursor < dayEnd) {
     free.push([cursor, dayEnd]);
   }
 
-  // Score and sort tasks thoughtfully
   const scoredTasks = [...pendingTasks].sort((a, b) => {
     const score = (t: typeof a) => {
       let s = PRIORITY_SCORE[t.priority] ?? 10;
       if (t.isMit) s += 35;
-      if (t.dueAt && t.dueAt < todayStr) s += 45; // Overdue
-      else if (t.dueAt === todayStr) s += 25; // Due today
+      if (t.dueAt && t.dueAt < todayStr) s += 45;
+      else if (t.dueAt === todayStr) s += 25;
       else if (t.bucket === "general") s += 5;
       return s;
     };
     return score(b) - score(a);
   });
 
-  // Optional Gemini enhancement if GEMINI_API_KEY is configured
   const geminiKey = process.env.GEMINI_API_KEY;
   if (geminiKey && scoredTasks.length > 0) {
     try {
@@ -237,11 +219,10 @@ Return ONLY valid JSON: {"summary": "2-sentence strategy", "slots": [{"taskId": 
         }
       }
     } catch {
-      // Fall back gracefully to local architect
+      // Fall back gracefully
     }
   }
 
-  // Deterministic Local Time-Architect Engine
   const plan: PlanSlot[] = [];
   const remainingFree = free.map(([s, e]) => [s, e] as [number, number]);
 
@@ -279,7 +260,6 @@ Return ONLY valid JSON: {"summary": "2-sentence strategy", "slots": [{"taskId": 
       reason,
     });
 
-    // Advance free interval with 10m breathing room
     const nextStart = end + 10;
     if (nextStart >= fe) {
       remainingFree.splice(slotIdx, 1);

@@ -1,5 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
-import { db } from "@/db";
+import { db, ensureSchema } from "@/db";
 import {
   areas,
   projects,
@@ -16,8 +16,9 @@ import {
 import { getCurrentUser } from "./auth";
 
 export async function getWorkspaceData() {
+  await ensureSchema();
   const currentUser = await getCurrentUser();
-  const allAreas = db.select().from(areas).all();
+  const allAreas = await db.select().from(areas);
 
   if (!currentUser) {
     return {
@@ -38,43 +39,44 @@ export async function getWorkspaceData() {
   }
 
   const uid = currentUser.id;
-  const userProjects = db.select().from(projects).where(eq(projects.userId, uid)).all();
-  const userTasks = db.select().from(tasks).where(eq(tasks.userId, uid)).all();
-  const userChecklists = db.select().from(checklists).where(eq(checklists.userId, uid)).all();
+  const [
+    userProjects,
+    userTasks,
+    userChecklists,
+    userEvents,
+    userTemplates,
+    rawDailyLogs,
+    userSubjects,
+  ] = await Promise.all([
+    db.select().from(projects).where(eq(projects.userId, uid)),
+    db.select().from(tasks).where(eq(tasks.userId, uid)),
+    db.select().from(checklists).where(eq(checklists.userId, uid)),
+    db.select().from(events).where(eq(events.userId, uid)),
+    db.select().from(timetableTemplates).where(eq(timetableTemplates.userId, uid)),
+    db.select().from(dailyLogs).where(eq(dailyLogs.userId, uid)),
+    db.select().from(subjects).where(eq(subjects.userId, uid)),
+  ]);
+
   const chkIds = userChecklists.map((c) => c.id);
-  const userChecklistItems =
-    chkIds.length > 0
-      ? db.select().from(checklistItems).where(inArray(checklistItems.checklistId, chkIds)).all()
-      : [];
-
-  const userEvents = db.select().from(events).where(eq(events.userId, uid)).all();
-  const userTemplates = db
-    .select()
-    .from(timetableTemplates)
-    .where(eq(timetableTemplates.userId, uid))
-    .all();
   const tplIds = userTemplates.map((t) => t.id);
-  const userBlocks =
-    tplIds.length > 0
-      ? db.select().from(timetableBlocks).where(inArray(timetableBlocks.templateId, tplIds)).all()
-      : [];
-
-  const userDailyLogs = db
-    .select()
-    .from(dailyLogs)
-    .where(eq(dailyLogs.userId, uid))
-    .all()
-    .map((l) => ({
-      ...l,
-      date: l.date.includes(":") ? l.date.split(":")[1] : l.date,
-    }));
-
-  const userSubjects = db.select().from(subjects).where(eq(subjects.userId, uid)).all();
   const subjIds = userSubjects.map((s) => s.id);
-  const userTopics =
+
+  const [userChecklistItems, userBlocks, userTopics] = await Promise.all([
+    chkIds.length > 0
+      ? db.select().from(checklistItems).where(inArray(checklistItems.checklistId, chkIds))
+      : Promise.resolve([]),
+    tplIds.length > 0
+      ? db.select().from(timetableBlocks).where(inArray(timetableBlocks.templateId, tplIds))
+      : Promise.resolve([]),
     subjIds.length > 0
-      ? db.select().from(syllabusTopics).where(inArray(syllabusTopics.subjectId, subjIds)).all()
-      : [];
+      ? db.select().from(syllabusTopics).where(inArray(syllabusTopics.subjectId, subjIds))
+      : Promise.resolve([]),
+  ]);
+
+  const userDailyLogs = rawDailyLogs.map((l) => ({
+    ...l,
+    date: l.date.includes(":") ? l.date.split(":")[1] : l.date,
+  }));
 
   return {
     currentUser,

@@ -22,12 +22,12 @@ export async function POST(req: Request) {
       createdAt: new Date().toISOString(),
     };
     if (row.isActive) {
-      db.update(timetableTemplates)
+      await db
+        .update(timetableTemplates)
         .set({ isActive: false })
-        .where(eq(timetableTemplates.userId, user.id))
-        .run();
+        .where(eq(timetableTemplates.userId, user.id));
     }
-    db.insert(timetableTemplates).values(row).run();
+    await db.insert(timetableTemplates).values(row);
     return NextResponse.json(row, { status: 201 });
   }
 
@@ -46,9 +46,7 @@ export async function POST(req: Request) {
       color: body.color || "#5B82B8",
       specificDate: body.specificDate || null,
     }));
-    for (const r of rows) {
-      db.insert(timetableBlocks).values(r).run();
-    }
+    await db.insert(timetableBlocks).values(rows);
     return NextResponse.json({ created: rows }, { status: 201 });
   }
 
@@ -67,7 +65,7 @@ export async function POST(req: Request) {
     specificDate: body.specificDate || null,
   };
 
-  db.insert(timetableBlocks).values(row).run();
+  await db.insert(timetableBlocks).values(row);
   return NextResponse.json(row, { status: 201 });
 }
 
@@ -80,14 +78,14 @@ export async function PATCH(req: Request) {
   const body = await req.json();
 
   if (body.kind === "activate_template" && body.id) {
-    db.update(timetableTemplates)
+    await db
+      .update(timetableTemplates)
       .set({ isActive: false })
-      .where(eq(timetableTemplates.userId, user.id))
-      .run();
-    db.update(timetableTemplates)
+      .where(eq(timetableTemplates.userId, user.id));
+    await db
+      .update(timetableTemplates)
       .set({ isActive: true })
-      .where(and(eq(timetableTemplates.id, body.id), eq(timetableTemplates.userId, user.id)))
-      .run();
+      .where(and(eq(timetableTemplates.id, body.id), eq(timetableTemplates.userId, user.id)));
     return NextResponse.json({ ok: true });
   }
 
@@ -111,9 +109,9 @@ export async function PATCH(req: Request) {
     if (key in body) updates[key] = body[key];
   }
 
-  db.update(timetableBlocks).set(updates).where(eq(timetableBlocks.id, body.id)).run();
-  const updated = db.select().from(timetableBlocks).where(eq(timetableBlocks.id, body.id)).get();
-  return NextResponse.json(updated);
+  await db.update(timetableBlocks).set(updates).where(eq(timetableBlocks.id, body.id));
+  const rows = await db.select().from(timetableBlocks).where(eq(timetableBlocks.id, body.id));
+  return NextResponse.json(rows[0] ?? null);
 }
 
 export async function DELETE(req: Request) {
@@ -128,11 +126,11 @@ export async function DELETE(req: Request) {
   if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
   if (kind === "template") {
-    db.delete(timetableTemplates)
-      .where(and(eq(timetableTemplates.id, id), eq(timetableTemplates.userId, user.id)))
-      .run();
+    await db
+      .delete(timetableTemplates)
+      .where(and(eq(timetableTemplates.id, id), eq(timetableTemplates.userId, user.id)));
   } else {
-    db.delete(timetableBlocks).where(eq(timetableBlocks.id, id)).run();
+    await db.delete(timetableBlocks).where(eq(timetableBlocks.id, id));
   }
   return NextResponse.json({ ok: true });
 }

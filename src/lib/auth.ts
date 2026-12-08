@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, ensureSchema } from "@/db";
 import { users } from "@/db/schema";
 
 const COOKIE_NAME = "serain_session";
@@ -39,12 +39,14 @@ export function verifySessionToken(token: string): string | null {
 
 export async function getCurrentUser() {
   try {
+    await ensureSchema();
     const cookieStore = await cookies();
     const token = cookieStore.get(COOKIE_NAME)?.value;
     if (!token) return null;
     const userId = verifySessionToken(token);
     if (!userId) return null;
-    const user = db.select().from(users).where(eq(users.id, userId)).get();
+    const rows = await db.select().from(users).where(eq(users.id, userId));
+    const user = rows[0];
     if (!user) return null;
     return {
       id: user.id,

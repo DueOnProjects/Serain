@@ -1,6 +1,6 @@
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { pgTable, text, integer, boolean } from "drizzle-orm/pg-core";
 
-export const areas = sqliteTable("areas", {
+export const areas = pgTable("areas", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   icon: text("icon").notNull().default("Compass"),
@@ -8,18 +8,18 @@ export const areas = sqliteTable("areas", {
   createdAt: text("created_at").notNull(),
 });
 
-export const projects = sqliteTable("projects", {
+export const projects = pgTable("projects", {
   id: text("id").primaryKey(),
   userId: text("user_id"),
   areaId: text("area_id").references(() => areas.id, { onDelete: "set null" }),
   title: text("title").notNull(),
   description: text("description").default(""),
-  status: text("status").notNull().default("active"), // active | paused | completed
+  status: text("status").notNull().default("active"),
   dueDate: text("due_date"),
   createdAt: text("created_at").notNull(),
 });
 
-export const tasks = sqliteTable("tasks", {
+export const tasks = pgTable("tasks", {
   id: text("id").primaryKey(),
   userId: text("user_id"),
   projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
@@ -27,19 +27,19 @@ export const tasks = sqliteTable("tasks", {
   parentTaskId: text("parent_task_id"),
   title: text("title").notNull(),
   notes: text("notes").default(""),
-  status: text("status").notNull().default("todo"), // todo | done
-  priority: text("priority").notNull().default("p3"), // p1 | p2 | p3 | p4
-  bucket: text("bucket").notNull().default("inbox"), // inbox | scheduled | general | someday
-  isMit: integer("is_mit", { mode: "boolean" }).notNull().default(false),
+  status: text("status").notNull().default("todo"),
+  priority: text("priority").notNull().default("p3"),
+  bucket: text("bucket").notNull().default("inbox"),
+  isMit: boolean("is_mit").notNull().default(false),
   estimatedMinutes: integer("estimated_minutes").default(30),
   actualMinutes: integer("actual_minutes").default(0),
-  dueAt: text("due_at"), // YYYY-MM-DD or ISO string
+  dueAt: text("due_at"),
   completedAt: text("completed_at"),
-  recurrence: text("recurrence").default("none"), // none | daily | weekly | monthly
+  recurrence: text("recurrence").default("none"),
   createdAt: text("created_at").notNull(),
 });
 
-export const checklists = sqliteTable("checklists", {
+export const checklists = pgTable("checklists", {
   id: text("id").primaryKey(),
   userId: text("user_id"),
   title: text("title").notNull(),
@@ -47,41 +47,41 @@ export const checklists = sqliteTable("checklists", {
   createdAt: text("created_at").notNull(),
 });
 
-export const checklistItems = sqliteTable("checklist_items", {
+export const checklistItems = pgTable("checklist_items", {
   id: text("id").primaryKey(),
   checklistId: text("checklist_id")
     .notNull()
     .references(() => checklists.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
-  checked: integer("checked", { mode: "boolean" }).notNull().default(false),
+  checked: boolean("checked").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
-export const events = sqliteTable("events", {
+export const events = pgTable("events", {
   id: text("id").primaryKey(),
   userId: text("user_id"),
   areaId: text("area_id").references(() => areas.id, { onDelete: "set null" }),
   projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
   title: text("title").notNull(),
-  category: text("category").notNull().default("event"), // exam | event | deadline | meeting | personal
-  startAt: text("start_at").notNull(), // ISO or YYYY-MM-DDTHH:MM
+  category: text("category").notNull().default("event"),
+  startAt: text("start_at").notNull(),
   endAt: text("end_at"),
-  allDay: integer("all_day", { mode: "boolean" }).notNull().default(false),
+  allDay: boolean("all_day").notNull().default(false),
   location: text("location").default(""),
   description: text("description").default(""),
-  isPinned: integer("is_pinned", { mode: "boolean" }).notNull().default(false),
+  isPinned: boolean("is_pinned").notNull().default(false),
   createdAt: text("created_at").notNull(),
 });
 
-export const timetableTemplates = sqliteTable("timetable_templates", {
+export const timetableTemplates = pgTable("timetable_templates", {
   id: text("id").primaryKey(),
   userId: text("user_id"),
   name: text("name").notNull(),
-  isActive: integer("is_active", { mode: "boolean" }).notNull().default(false),
+  isActive: boolean("is_active").notNull().default(false),
   createdAt: text("created_at").notNull(),
 });
 
-export const timetableBlocks = sqliteTable("timetable_blocks", {
+export const timetableBlocks = pgTable("timetable_blocks", {
   id: text("id").primaryKey(),
   templateId: text("template_id")
     .notNull()
@@ -89,34 +89,15 @@ export const timetableBlocks = sqliteTable("timetable_blocks", {
   areaId: text("area_id").references(() => areas.id, { onDelete: "set null" }),
   taskId: text("task_id").references(() => tasks.id, { onDelete: "set null" }),
   title: text("title").notNull(),
-  category: text("category").notNull().default("deep_work"), // class | work | training | deep_work | routine | rest
-  dayOfWeek: integer("day_of_week").notNull(), // 0 (Sun) - 6 (Sat)
-  startTime: text("start_time").notNull(), // HH:MM (24h)
-  endTime: text("end_time").notNull(), // HH:MM (24h)
+  category: text("category").notNull().default("deep_work"),
+  dayOfWeek: integer("day_of_week").notNull(),
+  startTime: text("start_time").notNull(),
+  endTime: text("end_time").notNull(),
   color: text("color").notNull().default("#5B82B8"),
-  specificDate: text("specific_date"), // nullable YYYY-MM-DD for one-off daily time-blocks
+  specificDate: text("specific_date"),
 });
 
-export const habits = sqliteTable("habits", {
-  id: text("id").primaryKey(),
-  areaId: text("area_id").references(() => areas.id, { onDelete: "set null" }),
-  title: text("title").notNull(),
-  category: text("category").notNull().default("habit"), // training | habit
-  frequency: text("frequency").notNull().default("daily"),
-  targetMinutes: integer("target_minutes").default(30),
-  createdAt: text("created_at").notNull(),
-});
-
-export const habitLogs = sqliteTable("habit_logs", {
-  id: text("id").primaryKey(),
-  habitId: text("habit_id")
-    .notNull()
-    .references(() => habits.id, { onDelete: "cascade" }),
-  completedDate: text("completed_date").notNull(), // YYYY-MM-DD
-  notes: text("notes").default(""),
-});
-
-export const notes = sqliteTable("notes", {
+export const notes = pgTable("notes", {
   id: text("id").primaryKey(),
   areaId: text("area_id").references(() => areas.id, { onDelete: "set null" }),
   projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
@@ -124,21 +105,21 @@ export const notes = sqliteTable("notes", {
   title: text("title").notNull(),
   content: text("content").notNull().default(""),
   tags: text("tags").notNull().default(""),
-  paraType: text("para_type").notNull().default("resource"), // project | area | resource | archive
+  paraType: text("para_type").notNull().default("resource"),
   updatedAt: text("updated_at").notNull(),
   createdAt: text("created_at").notNull(),
 });
 
-export const dailyLogs = sqliteTable("daily_logs", {
-  date: text("date").primaryKey(), // YYYY-MM-DD (or userId:YYYY-MM-DD)
+export const dailyLogs = pgTable("daily_logs", {
+  date: text("date").primaryKey(),
   userId: text("user_id"),
-  energy: text("energy").notNull().default("steady"), // low | steady | sharp
+  energy: text("energy").notNull().default("steady"),
   reflection: text("reflection").notNull().default(""),
   scratchpad: text("scratchpad").notNull().default(""),
   updatedAt: text("updated_at").notNull(),
 });
 
-export const users = sqliteTable("users", {
+export const users = pgTable("users", {
   id: text("id").primaryKey(),
   username: text("username").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
@@ -147,7 +128,7 @@ export const users = sqliteTable("users", {
   createdAt: text("created_at").notNull(),
 });
 
-export const subjects = sqliteTable("subjects", {
+export const subjects = pgTable("subjects", {
   id: text("id").primaryKey(),
   userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
@@ -157,14 +138,14 @@ export const subjects = sqliteTable("subjects", {
   createdAt: text("created_at").notNull(),
 });
 
-export const syllabusTopics = sqliteTable("syllabus_topics", {
+export const syllabusTopics = pgTable("syllabus_topics", {
   id: text("id").primaryKey(),
   subjectId: text("subject_id")
     .notNull()
     .references(() => subjects.id, { onDelete: "cascade" }),
   unit: text("unit").default(""),
   title: text("title").notNull(),
-  status: text("status").notNull().default("not_started"), // not_started | in_progress | revised | mastered
+  status: text("status").notNull().default("not_started"),
   notes: text("notes").default(""),
   sortOrder: integer("sort_order").notNull().default(0),
   updatedAt: text("updated_at").notNull(),

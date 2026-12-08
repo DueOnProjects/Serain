@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
-import { db } from "@/db";
+import { db, ensureSchema } from "@/db";
 import { users, subjects, syllabusTopics } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const allUsers = db.select().from(users).all();
-  const allSubjects = db.select().from(subjects).all();
-  const allTopics = db.select().from(syllabusTopics).all();
+  await ensureSchema();
+  const [allUsers, allSubjects, allTopics] = await Promise.all([
+    db.select().from(users),
+    db.select().from(subjects),
+    db.select().from(syllabusTopics),
+  ]);
 
   const topicsBySubject = new Map<string, typeof allTopics>();
   for (const t of allTopics) {
@@ -16,7 +19,6 @@ export async function GET() {
     topicsBySubject.set(t.subjectId, arr);
   }
 
-  // Full Syllabus Leaderboard
   const fullLeaderboard = allUsers
     .map((u) => {
       const userSubjs = allSubjects.filter((s) => s.userId === u.id);
@@ -48,7 +50,6 @@ export async function GET() {
         a.username.localeCompare(b.username)
     );
 
-  // Subject-wise Leaderboard (grouped by normalized subject name)
   const subjectGroups = new Map<
     string,
     {
